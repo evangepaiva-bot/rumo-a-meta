@@ -19,8 +19,20 @@ const PRECISAO=35,VEL_MAX=9,LACUNA=8000 // metros, m/s (32 km/h) e ms sem sinal
 function gpsIniciar(){
  if(!gpsPossivel())return false
  gps={pontos:[],m:0,est:0,ultimo:null,fixo:null,kal:null,pausado:false,seg:0,inicio:Date.now(),tempoParado:0,pausaDesde:null,retomada:0,parciais:[],marcaKm:0,cada:cfgVoz.cada,blocos:[],marcaBloco:0,dop:0,confere:{pos:0,dop:0},passos:null,status:'Procurando sinal de GPS…'}
- gps.id=navigator.geolocation.watchPosition(gpsPonto,e=>{if(gps){gps.status=e.code===1?'GPS bloqueado: permita a localização para este site.':'Sem sinal de GPS. Fique em local aberto.';gpsTela()}},{enableHighAccuracy:true,maximumAge:0,timeout:30000})
+ gpsLigar()
  passosIniciar();gpsTela();return true
+}
+function gpsErro(e){if(gps){gps.status=e.code===1?'GPS bloqueado: permita a localização para este site.':'Sem sinal de GPS. Fique em local aberto.';gpsTela()}}
+function gpsLigar(){
+ if(gps.id!==undefined)navigator.geolocation.clearWatch(gps.id)
+ gps.ligado=Date.now()
+ gps.id=navigator.geolocation.watchPosition(gpsPonto,gpsErro,{enableHighAccuracy:true,maximumAge:0,timeout:30000})
+}
+// O navegador às vezes para de mandar posições sem avisar: depois de 12 s em silêncio, religa e pede uma leitura avulsa
+function gpsVigia(){
+ if(gps.pausado||document.hidden||Date.now()-Math.max(gps.ouvido||0,gps.ligado)<12000)return
+ gps.religou=(gps.religou||0)+1;gpsLigar()
+ navigator.geolocation.getCurrentPosition(gpsPonto,()=>{},{enableHighAccuracy:true,maximumAge:0,timeout:10000})
 }
 // Suaviza a posição dando mais peso às leituras precisas (filtro de Kalman simples)
 function suavizar(k,lat,lon,acc,t){
@@ -31,6 +43,7 @@ function suavizar(k,lat,lon,acc,t){
 }
 function gpsPonto(p){
  if(!gps||gps.pausado)return
+ gps.ouvido=Date.now()
  const {latitude:lat,longitude:lon,accuracy:acc,speed}=p.coords
  gps.desvio??=Math.abs(Date.now()-p.timestamp)>5000?Date.now()-p.timestamp:0 // relógio do GPS diferente do celular
  const t=p.timestamp+gps.desvio
@@ -131,7 +144,7 @@ function gpsTela(){
  e.querySelector('#gAtual').textContent=gpsRitmoAtual()
  e.querySelector('#gStatus').textContent=gps.status
 }
-setInterval(()=>{if(gps){gpsTela();coachTique()}},1000)
+setInterval(()=>{if(gps){gpsVigia();gpsTela();coachTique()}},1000)
 function gpsRegistro(g,diaTreino){
  return{id:g.inicio,quando:new Date(g.inicio).toISOString(),dia:diaTreino,m:Math.round(g.m),est:Math.round(g.est),seg:Math.round(((g.pausaDesde??Date.now())-g.inicio-g.tempoParado)/1000),parciais:g.parciais,pontos:g.pontos.map(p=>[p.lat,p.lon,Math.round((p.t-g.inicio)/1000),p.s])}
 }
@@ -178,7 +191,7 @@ function mostrarGps(id){
  const d=new Date(r.quando)
  document.getElementById('resumoGps').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})+' · '+kmTxt(r.m)+' km em '+relogio(r.seg)+' · ritmo médio '+ritmoTxt(r.seg,r.m)+'/km'+(r.est>=20?' · inclui cerca de '+kmTxt(r.est)+' km estimados sem sinal':'')
  document.getElementById('parciaisGps').innerHTML=r.parciais.map((s,k)=>'<span><b>km '+(k+1)+'</b> '+relogio(s)+'</span>').join('')||'<span>Menos de 1 km: sem parciais.</span>'
- desenharGps(r)
+ desenharGps(r);telaRuas(r)
 }
 function desenharGps(r){
  const falhas=desenharMapa('mapaGps',r.pontos,r.m,false)
@@ -202,6 +215,17 @@ function trechos(pontos){
  })
  return{medidos,falhas}
 }
+const rumo=(a,b)=>Math.atan2((b[1]-a[1])*Math.cos(rad(a[0])),b[0]-a[0])*180/Math.PI
+// Setas de direção: cerca de oito por corrida, longe das marcas de km
+function setas(pontos,m){
+ const passo=Math.max(150,m/8),l=[];let ac=0,prox=passo/2
+ for(let k=1;k<pontos.length-1;k++){
+  const a=pontos[k-1],b=pontos[k];if(a[3]!==b[3])continue
+  ac+=distancia({lat:a[0],lon:a[1]},{lat:b[0],lon:b[1]})
+  if(ac>=prox){l.push([b,Math.round(rumo(a,pontos[k+1]))]);prox=ac+passo}
+ }
+ return l
+}
 function marcasKm(pontos,m){
  const ac=[0];for(let k=1;k<pontos.length;k++){const a=pontos[k-1],b=pontos[k];ac.push(ac[k-1]+(a[3]===b[3]?distancia({lat:a[0],lon:a[1]},{lat:b[0],lon:b[1]}):0))}
  const esc=m/(ac.at(-1)||1),l=[]
@@ -222,6 +246,7 @@ function desenharMapa(id,pontos,m,vivo){
   e.camada?.remove();e.camada=L.layerGroup().addTo(e.mapa)
   for(const s of medidos)if(s.length>1){L.polyline(s,{color:'#fff',weight:9,opacity:.8}).addTo(e.camada);L.polyline(s,{color:'#1749b3',weight:5}).addTo(e.camada)}
   for(const s of falhas)L.polyline(s,{color:'#eb622b',weight:4,dashArray:'4 9'}).addTo(e.camada)
+  setas(pontos,m).forEach(([p,g])=>L.marker([p[0],p[1]],{icon:L.divIcon({className:'seta',html:'<i style="transform:rotate('+g+'deg)">▲</i>',iconSize:[18,18]}),interactive:false}).addTo(e.camada))
   marcasKm(pontos,m).forEach((p,k)=>L.marker([p[0],p[1]],{icon:L.divIcon({className:'kmPin',html:String(k+1),iconSize:[24,24]}),interactive:false}).addTo(e.camada))
   L.circleMarker(pts[0],{radius:8,color:'#fff',weight:3,fillColor:'#16a34a',fillOpacity:1}).bindTooltip('Largada').addTo(e.camada)
   L.circleMarker(pts.at(-1),{radius:8,color:'#fff',weight:3,fillColor:'#eb622b',fillOpacity:1}).bindTooltip(vivo?'Você':'Chegada').addTo(e.camada)
@@ -234,6 +259,53 @@ function desenharMapa(id,pontos,m,vivo){
   div.innerHTML='<svg viewBox="0 0 '+(w*esc+20)+' '+(h*esc+20)+'" style="width:100%;height:100%;background:#e8eef8">'+medidos.map(s=>linha(s,'stroke="#1749b3" stroke-width="4"')).join('')+falhas.map(s=>linha(s,'stroke="#eb622b" stroke-width="3" stroke-dasharray="4 7"')).join('')+'</svg>'
  }
  return falhas.length
+}
+// Ruas percorridas: baixa os nomes das ruas da região (OpenStreetMap) e compara aqui no aparelho.
+// Sai do celular só um retângulo aproximado da região, nunca o percurso, e só quando o botão é tocado.
+function ruasDe(pontos,vias){
+ const k=Math.cos(rad(pontos[0][0]))*111195,xy=(a,o)=>[(o-pontos[0][1])*k,(a-pontos[0][0])*111195],segs=[]
+ for(const v of vias){const g=v.geometry.map(q=>xy(q.lat,q.lon));for(let i=1;i<g.length;i++)segs.push([g[i-1],g[i],v.tags.name])}
+ const l=[]
+ for(let i=1;i<pontos.length;i++){
+  const a=pontos[i-1],b=pontos[i];if(a[3]!==b[3]||b[2]-a[2]>25)continue
+  const p=xy(a[0],a[1]),q=xy(b[0],b[1]),dx=q[0]-p[0],dy=q[1]-p[1],m=Math.hypot(dx,dy);if(!m)continue
+  const c=[(p[0]+q[0])/2,(p[1]+q[1])/2];let nome=null,melhor=22
+  for(const [s,t,n] of segs){
+   const ex=t[0]-s[0],ey=t[1]-s[1],e=Math.hypot(ex,ey);if(!e)continue
+   const f=Math.max(0,Math.min(1,((c[0]-s[0])*ex+(c[1]-s[1])*ey)/(e*e))),d=Math.hypot(c[0]-s[0]-f*ex,c[1]-s[1]-f*ey)
+   if(d<melhor&&Math.abs(dx*ex+dy*ey)/(m*e)>.8){melhor=d;nome=n} // perto e na mesma direção
+  }
+  if(!nome)continue
+  const u=l.at(-1);if(u&&u[0]===nome)u[1]+=m;else l.push([nome,m])
+ }
+ // tira cruzamentos rápidos e junta a mesma rua de novo
+ return l.filter(x=>x[1]>=35).reduce((r,x)=>{const u=r.at(-1);if(u&&u[0]===x[0])u[1]+=x[1];else r.push([...x]);return r},[]).map(([n,m])=>[n,Math.round(m)])
+}
+function telaRuas(r){
+ const ul=document.getElementById('listaRuas'),b=document.getElementById('verRuas');ul.replaceChildren()
+ b.hidden=!!r.ruas?.length;b.textContent='Ver ruas por onde passei'
+ for(const [n,m] of r.ruas||[]){const li=document.createElement('li');li.textContent=n+' · '+(m<1000?Math.round(m/10)*10+' m':kmTxt(m)+' km');ul.append(li)}
+}
+document.getElementById('verRuas').onclick=async()=>{
+ const r=corridasGps.find(x=>x.id==document.getElementById('detalheGps').dataset.id),b=document.getElementById('verRuas');if(!r)return
+ b.textContent='Buscando ruas…';b.disabled=true
+ const la=r.pontos.map(p=>p[0]),lo=r.pontos.map(p=>p[1]),f=x=>(Math.floor(x*500)/500).toFixed(3),c=x=>(Math.ceil(x*500)/500).toFixed(3)
+ const q='[out:json][timeout:20];way["highway"]["name"]('+[f(Math.min(...la)),f(Math.min(...lo)),c(Math.max(...la)),c(Math.max(...lo))]+');out tags geom;'
+ let vias=null
+ for(const u of ['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter']){
+  try{const x=await fetch(u,{method:'POST',body:new URLSearchParams({data:q}),signal:AbortSignal.timeout(20000)});if(x.ok){vias=(await x.json()).elements.filter(v=>v.geometry);break}}catch{}
+ }
+ b.disabled=false
+ if(!vias){b.textContent='Sem resposta. Tentar de novo';return}
+ r.ruas=ruasDe(r.pontos,vias)
+ if(r.ruas.length)try{localStorage.setItem(chaveGps,JSON.stringify(corridasGps))}catch{}
+ if(document.getElementById('detalheGps').dataset.id!=r.id)return
+ telaRuas(r);if(!r.ruas.length)b.textContent='Nenhuma rua com nome encontrada'
+}
+document.getElementById('telaCheia').onclick=()=>{
+ const d=document.getElementById('caixaMapa'),b=document.getElementById('telaCheia'),x=d.classList.toggle('cheia')
+ b.textContent=x?'Fechar':'Tela cheia';document.body.style.overflow=x?'hidden':''
+ const r=corridasGps.find(x=>x.id==document.getElementById('detalheGps').dataset.id);if(r)desenharGps(r)
 }
 function gpxDe(r){
  const ini=new Date(r.quando).getTime()

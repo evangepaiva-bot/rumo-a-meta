@@ -57,7 +57,8 @@ function terminar(completo){
  if(reg){min=Math.round(reg.seg/0.6)/100;document.getElementById('km').value=String(Math.round(reg.m/10)/100).replace('.',',')}
  if(completo||reg)falar(reg?'Treino concluído. '+(Math.round(reg.m/10)/100).toString().replace('.',' vírgula ')+' quilômetros.':'Treino concluído. Registre a distância.')
  const campo=document.getElementById('minutos');if(campo&&min>=1){campo.value=String(min).replace('.',',')}
- document.getElementById('km')?.focus()
+ if(reg)document.getElementById('detalheGps').scrollIntoView({block:'start'}) // termina mostrando o mapa
+ else document.getElementById('km')?.focus()
  document.getElementById('aviso').textContent=reg?'GPS: '+kmTxt(reg.m)+' km em '+relogio(reg.seg)+' · ritmo '+ritmoTxt(reg.seg,reg.m)+'/km. Confira e toque em Salvar treino. O mapa está em Minhas corridas com GPS.':'Treino de '+relogio(min*60)+' encerrado. Informe a distância e salve.'
 }
 document.getElementById('iniciar').onclick=()=>iniciarCorrida(false)
