@@ -11,14 +11,14 @@ function etapasDe(i){
 }
 const relogio=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 let corrida=null
-function falar(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='pt-BR';speechSynthesis.speak(u)}catch{}}
-function bipe(){try{const c=corrida.audio||(corrida.audio=new AudioContext()),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g).connect(c.destination);o.start();o.stop(c.currentTime+.25)}catch{}}
-function avisar(et){navigator.vibrate?.([300,120,300]);bipe();falar(et.nome+(et.ciclo&&et.de?', ciclo '+et.ciclo+' de '+et.de:''))}
+function avisar(et){sinal([300,120,300]);falar(et.nome+(et.ciclo&&et.de?', ciclo '+et.ciclo+' de '+et.de:''))}
 async function iniciarCorrida(livre){
  const i=[...document.querySelectorAll('nav button')].findIndex(b=>b.getAttribute('aria-pressed')==='true')
  corrida={i,etapas:livre===true?[{nome:'Corrida livre',dica:'No seu ritmo, sem plano',s:6*3600,tipo:'trota',livre:true}]:etapasDe(i),atual:0,fim:0,pausado:null,inicio:Date.now(),livre:livre===true}
+ calar();misturarSom();coachIniciar()
  corrida.gps=document.getElementById('usarGps')?.checked&&typeof gpsIniciar==='function'&&gpsIniciar()
  corrida.fim=Date.now()+corrida.etapas[0].s*1000
+ document.getElementById('mPular').hidden=corrida.livre // na corrida livre, pular encerraria
  document.getElementById('modo').hidden=false;document.body.style.overflow='hidden'
  avisar(corrida.etapas[0]);corrida.timer=setInterval(tique,250);tique()
  const c=corrida;try{const t=await navigator.wakeLock?.request('screen');if(corrida===c)c.trava=t;else t?.release()}catch{}
@@ -50,12 +50,12 @@ function pausar(){
 }
 function terminar(completo){
  const c=corrida;if(!c)return
- clearInterval(c.timer);c.trava?.release?.();speechSynthesis?.cancel?.()
+ clearInterval(c.timer);c.trava?.release?.();calar();fecharEscolha();fecharMapaVivo();document.getElementById('mBolso').hidden=true
  let min=Math.round(((c.pausado??Date.now())-c.inicio)/600)/100
  const reg=c.gps?gpsParar(plano[c.i][0]):null
  corrida=null;document.getElementById('modo').hidden=true;document.body.style.overflow=''
  if(reg){min=Math.round(reg.seg/0.6)/100;document.getElementById('km').value=String(Math.round(reg.m/10)/100).replace('.',',')}
- if(completo)falar(reg?'Treino concluído. '+(Math.round(reg.m/10)/100).toString().replace('.',' vírgula ')+' quilômetros.':'Treino concluído. Registre a distância.')
+ if(completo||reg)falar(reg?'Treino concluído. '+(Math.round(reg.m/10)/100).toString().replace('.',' vírgula ')+' quilômetros.':'Treino concluído. Registre a distância.')
  const campo=document.getElementById('minutos');if(campo&&min>=1){campo.value=String(min).replace('.',',')}
  document.getElementById('km')?.focus()
  document.getElementById('aviso').textContent=reg?'GPS: '+kmTxt(reg.m)+' km em '+relogio(reg.seg)+' · ritmo '+ritmoTxt(reg.seg,reg.m)+'/km. Confira e toque em Salvar treino. O mapa está em Minhas corridas com GPS.':'Treino de '+relogio(min*60)+' encerrado. Informe a distância e salve.'
