@@ -189,7 +189,7 @@ function mostrarGps(id){
  document.querySelectorAll('#listaGps button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id==String(id)))
  const box=document.getElementById('detalheGps');box.hidden=false;box.dataset.id=id
  const d=new Date(r.quando)
- document.getElementById('resumoGps').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})+' · '+kmTxt(r.m)+' km em '+relogio(r.seg)+' · ritmo médio '+ritmoTxt(r.seg,r.m)+'/km'+(r.est>=20?' · inclui cerca de '+kmTxt(r.est)+' km estimados sem sinal':'')
+ document.getElementById('resumoGps').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})+' · '+kmTxt(r.m)+' km em '+relogio(r.seg)+' · ritmo médio '+ritmoTxt(r.seg,r.m)+'/km'+(typeof kcal==='function'&&kcal(r.m)?' · cerca de '+kcal(r.m)+' kcal':'')+(r.est>=20?' · inclui cerca de '+kmTxt(r.est)+' km estimados sem sinal':'')
  document.getElementById('parciaisGps').innerHTML=r.parciais.map((s,k)=>'<span><b>km '+(k+1)+'</b> '+relogio(s)+'</span>').join('')||'<span>Menos de 1 km: sem parciais.</span>'
  desenharGps(r);telaRuas(r)
 }

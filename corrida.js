@@ -50,7 +50,7 @@ function pausar(){
 }
 function terminar(completo){
  const c=corrida;if(!c)return
- clearInterval(c.timer);c.trava?.release?.();calar();fecharEscolha();fecharMapaVivo();document.getElementById('mBolso').hidden=true
+ clearInterval(c.timer);c.trava?.release?.();calar();fecharEscolha();fecharMapaVivo();document.getElementById('sos').hidden=true;document.getElementById('mBolso').hidden=true
  let min=Math.round(((c.pausado??Date.now())-c.inicio)/600)/100
  const reg=c.gps?gpsParar(plano[c.i][0]):null
  corrida=null;document.getElementById('modo').hidden=true;document.body.style.overflow=''
